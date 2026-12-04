@@ -27,9 +27,15 @@ http.Handle("/_liveux-file-manager/", h)
 ```
 
 ```bash
-go test ./...
+go test -v ./...
 go run ./cmd/server
+# Open http://127.0.0.1:8096/ in your browser for the built-in interactive FileManager & Form Picker UI!
 ```
+
+## Supported Protocol Features
+
+- **All 20 `/api/action` commands:** `createFolder`, `rename`, `clone`, `move`, `bulkMove`, `delete`, `restoreTrash`, `purgeTrash`, `emptyTrash`, `saveMetadata`, `saveFileMetadata`, `togglePin`, `extractZip`, `createShareLink`, `suggestFileMetadata`, `quotaDetails`, `clearCache`, `checkUsage`, `abortUpload`, `importUrl` (SSRF-safe disabled by default).
+- **Full media & upload endpoints:** chunked `/upload`, `/image-edit`, recursive `/zip`, HMAC-SHA256 `/share`, `/download`, `/thumb`, `/api/preview-text`, `/api/tree`, `/api/trash`, `/api/i18n`, plus optional `Config.PresignHandler` for `/upload/presign*`.
 
 ## License
 

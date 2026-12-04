@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -23,8 +24,10 @@ func newSecErr(status int, code, msg string) *SecurityError {
 }
 
 var dangerousExts = map[string]bool{
-	"php": true, "phtml": true, "phar": true, "exe": true, "bat": true, "cmd": true,
-	"sh": true, "ps1": true, "jsp": true, "asp": true, "aspx": true, "cgi": true,
+	"php": true, "phtml": true, "phar": true, "php3": true, "php4": true, "php5": true, "php7": true, "php8": true,
+	"exe": true, "bat": true, "cmd": true, "com": true, "msi": true, "dll": true,
+	"sh": true, "bash": true, "zsh": true, "ps1": true, "jsp": true, "jspx": true,
+	"asp": true, "aspx": true, "cgi": true, "pl": true, "py": true, "rb": true,
 	"htaccess": true, "htpasswd": true,
 }
 
@@ -40,6 +43,22 @@ var imageExts = map[string]bool{
 var supportedLocales = map[string]bool{
 	"ar": true, "de": true, "en": true, "es": true, "fr": true, "it": true,
 	"ja": true, "nl": true, "pl": true, "pt": true, "tr": true, "zh_CN": true,
+}
+
+var (
+	reSvgScript        = regexp.MustCompile(`(?is)<\s*script\b[^>]*>.*?<\s*/\s*script\s*>`)
+	reSvgForeignObject = regexp.MustCompile(`(?is)<\s*foreignObject\b[^>]*>.*?<\s*/\s*foreignObject\s*>`)
+	reSvgEventHandler  = regexp.MustCompile(`(?i)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)`)
+	reSvgJavascriptURI = regexp.MustCompile(`(?i)javascript\s*:`)
+)
+
+// SanitizeSVG strips script tags, foreignObject blocks, inline event handlers, and javascript: URIs.
+func SanitizeSVG(raw string) string {
+	out := reSvgScript.ReplaceAllString(raw, "")
+	out = reSvgForeignObject.ReplaceAllString(out, "")
+	out = reSvgEventHandler.ReplaceAllString(out, "")
+	out = reSvgJavascriptURI.ReplaceAllString(out, "")
+	return out
 }
 
 func normalizeLocale(raw string) string {
@@ -93,7 +112,8 @@ func NormalizeRelativePath(raw string) (string, error) {
 		if seg == "" || seg != strings.TrimSpace(seg) {
 			return "", newSecErr(http.StatusBadRequest, "errors.invalid_path", "Invalid path segment.")
 		}
-		if seg == "." || seg == ".." || strings.HasPrefix(seg, ".") || strings.HasSuffix(seg, ".") || strings.EqualFold(seg, ".trash") || isWindowsReserved(seg) {
+		folded := strings.NewReplacer("\uFF0E", ".", "\u3002", ".", "\uFF61", ".", "\uFE52", ".", "\u2024", ".").Replace(seg)
+		if folded == "." || folded == ".." || strings.HasPrefix(folded, ".") || strings.HasSuffix(folded, ".") || strings.EqualFold(folded, ".trash") || isWindowsReserved(folded) {
 			return "", newSecErr(http.StatusBadRequest, "errors.invalid_path", fmt.Sprintf("Forbidden path segment %q.", seg))
 		}
 		clean = append(clean, seg)
@@ -103,6 +123,9 @@ func NormalizeRelativePath(raw string) (string, error) {
 
 // NormalizeSegment validates a single filename or folder name.
 func NormalizeSegment(raw string) (string, error) {
+	if raw == "<nil>" {
+		raw = ""
+	}
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || strings.ContainsAny(trimmed, "/\\") {
 		return "", newSecErr(http.StatusUnprocessableEntity, "errors.invalid_name", "Invalid file or folder name.")
@@ -180,10 +203,10 @@ func categoryForExt(ext string) string {
 	if imageExts[ext] {
 		return "image"
 	}
-	if ext == "mp4" || ext == "webm" || ext == "mov" {
+	if ext == "mp4" || ext == "webm" || ext == "mov" || ext == "ogv" || ext == "avi" || ext == "mkv" {
 		return "video"
 	}
-	if ext == "pdf" || ext == "doc" || ext == "docx" || ext == "txt" || ext == "md" || ext == "csv" {
+	if ext == "pdf" || ext == "doc" || ext == "docx" || ext == "xls" || ext == "xlsx" || ext == "ppt" || ext == "pptx" || ext == "txt" || ext == "md" || ext == "csv" {
 		return "doc"
 	}
 	return "other"
